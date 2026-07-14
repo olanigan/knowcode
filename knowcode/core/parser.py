@@ -88,7 +88,7 @@ class CodeParser:
             parser = self.get_parser(lang)
             if not parser:
                 return {
-                    "error": f"Language parser not available: {lang}. Install: pip install tree-sitter-{lang}"
+                    "error": f"Language parser not available: {lang}. This should not happen — file a bug at https://github.com/olanigan/knowcode"
                 }
 
             with open(file_path, "rb") as f:
