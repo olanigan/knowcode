@@ -1,6 +1,8 @@
-import click
 import json
 import os
+
+import click
+
 from .tools.symbols import SymbolsTool
 
 
@@ -40,7 +42,8 @@ def symbols(path, output_json):
 
             click.echo(f"\n{res['file']} ({res['language']})")
             for sym in res["symbols"]:
-                icon = "f" if sym["kind"] == "function" else "C" if sym["kind"] == "class" else "o"
+                icons = {"function": "f", "class": "C", "method": "m", "struct": "s", "enum": "e", "type": "t", "interface": "I", "constructor": "o", "impl": "i"}
+                icon = icons.get(sym["kind"], "o")
                 click.echo(f"  {icon} {sym['name']} (line {sym['line']})")
 
 

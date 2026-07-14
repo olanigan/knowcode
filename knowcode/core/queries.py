@@ -3,33 +3,50 @@ QUERIES = {
         "python": """
             (function_definition name: (identifier)) @function.def
             (class_definition name: (identifier)) @class.def
-            (decorated_definition definition: (function_definition name: (identifier))) @function.def
-            (decorated_definition definition: (class_definition name: (identifier))) @class.def
         """,
         "javascript": """
             (function_declaration name: (identifier)) @function.def
-            (arrow_function) @function.def
             (class_declaration name: (identifier)) @class.def
             (method_definition name: (property_identifier)) @method.def
         """,
         "typescript": """
             (function_declaration name: (identifier)) @function.def
-            (arrow_function) @function.def
-            (class_declaration name: (identifier)) @class.def
+            (class_declaration name: (type_identifier)) @class.def
+            (method_definition name: (property_identifier)) @method.def
+            (interface_declaration name: (type_identifier)) @interface.def
+            (type_alias_declaration name: (type_identifier)) @type.def
+        """,
+        "tsx": """
+            (function_declaration name: (identifier)) @function.def
+            (class_declaration name: (type_identifier)) @class.def
             (method_definition name: (property_identifier)) @method.def
             (interface_declaration name: (type_identifier)) @interface.def
             (type_alias_declaration name: (type_identifier)) @type.def
         """,
         "go": """
             (function_declaration name: (identifier)) @function.def
-            (method_declaration name: (identifier)) @method.def
-            (type_declaration name: (type_identifier)) @type.def
+            (method_declaration name: (field_identifier)) @method.def
+            (type_spec name: (type_identifier)) @type.def
         """,
         "rust": """
             (function_item name: (identifier)) @function.def
             (struct_item name: (type_identifier)) @struct.def
             (enum_item name: (type_identifier)) @enum.def
             (impl_item) @impl.def
+        """,
+        "c": """
+            (function_definition declarator: (function_declarator declarator: (identifier))) @function.def
+        """,
+        "cpp": """
+            (function_definition declarator: (function_declarator declarator: (identifier))) @function.def
+            (class_specifier name: (type_identifier)) @class.def
+            (struct_specifier name: (type_identifier)) @struct.def
+        """,
+        "java": """
+            (class_declaration name: (identifier)) @class.def
+            (interface_declaration name: (identifier)) @interface.def
+            (method_declaration name: (identifier)) @method.def
+            (constructor_declaration name: (identifier)) @constructor.def
         """,
     },
     "calls": {

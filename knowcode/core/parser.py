@@ -1,15 +1,15 @@
 from __future__ import annotations
+
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Any
+
 from tree_sitter import Language, Parser
-import os
 
-
-SUPPORTED_LANGUAGES: Dict[str, str] = {
+SUPPORTED_LANGUAGES: dict[str, str] = {
     ".py": "python",
     ".js": "javascript",
     ".ts": "typescript",
-    ".tsx": "typescript",
+    ".tsx": "tsx",
     ".jsx": "javascript",
     ".go": "go",
     ".rs": "rust",
@@ -20,40 +20,44 @@ SUPPORTED_LANGUAGES: Dict[str, str] = {
     ".hpp": "cpp",
 }
 
-LANGUAGE_MODULES: Dict[str, str] = {
-    "python": "tree_sitter_python",
-    "javascript": "tree_sitter_javascript",
-    "typescript": "tree_sitter_typescript",
-    "go": "tree_sitter_go",
-    "rust": "tree_sitter_rust",
-    "java": "tree_sitter_java",
-    "c": "tree_sitter_c",
-    "cpp": "tree_sitter_cpp",
+LANGUAGE_MODULES: dict[str, tuple[str, str]] = {
+    "python": ("tree_sitter_python", "language"),
+    "javascript": ("tree_sitter_javascript", "language"),
+    "typescript": ("tree_sitter_typescript", "language_typescript"),
+    "tsx": ("tree_sitter_typescript", "language_tsx"),
+    "go": ("tree_sitter_go", "language"),
+    "rust": ("tree_sitter_rust", "language"),
+    "java": ("tree_sitter_java", "language"),
+    "c": ("tree_sitter_c", "language"),
+    "cpp": ("tree_sitter_cpp", "language"),
 }
 
 
 class CodeParser:
     def __init__(self):
-        self.parsers: Dict[str, Parser] = {}
-        self.languages: Dict[str, Language] = {}
+        self.parsers: dict[str, Parser] = {}
+        self.languages: dict[str, Language] = {}
 
-    def get_language(self, ext: str) -> Optional[str]:
+    def get_language(self, ext: str) -> str | None:
         return SUPPORTED_LANGUAGES.get(ext.lower())
 
-    def _load_language(self, lang: str) -> Optional[Language]:
+    def _load_language(self, lang: str) -> Language | None:
         if lang in self.languages:
             return self.languages[lang]
 
-        mod_name = LANGUAGE_MODULES.get(lang)
-        if not mod_name:
+        entry = LANGUAGE_MODULES.get(lang)
+        if not entry:
             return None
+
+        mod_name, func_name = entry
 
         try:
             from importlib import import_module
 
             mod = import_module(mod_name)
-            if hasattr(mod, "language"):
-                lang_obj = Language(mod.language())
+            func = getattr(mod, func_name, None)
+            if func:
+                lang_obj = Language(func())
                 self.languages[lang] = lang_obj
                 return lang_obj
         except ImportError:
@@ -61,7 +65,7 @@ class CodeParser:
 
         return None
 
-    def get_parser(self, lang: str) -> Optional[Parser]:
+    def get_parser(self, lang: str) -> Parser | None:
         if lang in self.parsers:
             return self.parsers[lang]
 
@@ -72,7 +76,7 @@ class CodeParser:
             return parser
         return None
 
-    def parse_file(self, file_path: str) -> Dict[str, Any]:
+    def parse_file(self, file_path: str) -> dict[str, Any]:
         path = Path(file_path)
         ext = path.suffix
         lang = self.get_language(ext)
@@ -84,7 +88,7 @@ class CodeParser:
             parser = self.get_parser(lang)
             if not parser:
                 return {
-                    "error": f"Language parser not available: {lang}. Install: uv add --dev tree-sitter-{lang}"
+                    "error": f"Language parser not available: {lang}. Install: pip install tree-sitter-{lang}"
                 }
 
             with open(file_path, "rb") as f:
@@ -101,7 +105,7 @@ class CodeParser:
         except Exception as e:
             return {"error": str(e)}
 
-    def parse_directory(self, directory: str, recursive: bool = True) -> list[Dict[str, Any]]:
+    def parse_directory(self, directory: str, recursive: bool = True) -> list[dict[str, Any]]:
         results = []
         path = Path(directory)
         pattern = "**/*" if recursive else "*"
