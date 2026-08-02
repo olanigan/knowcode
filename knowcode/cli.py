@@ -65,4 +65,4 @@ def search(query, path, output_json):
     else:
         click.echo(f"Found {len(results)} matches for '{query}':")
         for sym in results:
-            click.echo(f"{sym['file']}:{sym['line']} - {sym['kind']} {sym['name']}")
+            click.echo(f"{sym['file']}:{sym['line']} - {sym['kind']} {sym.get('fqn', sym['name'])}")
