@@ -65,10 +65,35 @@ class SymbolsTool:
             "symbols": symbols,
         }
 
-    def _run_symbol_query(self, tree, lang: str, content: bytes) -> list[tuple[Any, str]]:
-        query_str = self.queries.get("symbols", {}).get(lang)
+    def scan_file_full(self, file_path: str) -> dict[str, Any]:
+        """Like scan_file, but also extracts call sites (technical-roadmap.md
+        §1.2's resolution ladder needs both from a single parse)."""
+        result = self.parser.parse_file(file_path)
+
+        if "error" in result:
+            return {"file": file_path, "error": result["error"], "raw_result": result}
+
+        lang = result["language"]
+        tree = result["tree"]
+        content = result["content"]
+
+        try:
+            symbols = self._extract_symbols(tree, lang, content)
+            calls = self._extract_calls(tree, lang, content, symbols)
+        except Exception as e:
+            return {"file": file_path, "error": f"Extraction error: {str(e)}", "language": lang}
+
+        return {
+            "file": file_path,
+            "language": lang,
+            "symbols": symbols,
+            "calls": calls,
+        }
+
+    def _run_query(self, category: str, tree, lang: str) -> list[tuple[Any, str]]:
+        query_str = self.queries.get(category, {}).get(lang)
         if not query_str:
-            raise ValueError(f"No symbol query defined for language: {lang}")
+            return []
 
         parser = self.parser.get_parser(lang)
         if not parser:
@@ -85,6 +110,12 @@ class SymbolsTool:
             kind_tag = capture_name.split(".")[0]
             for node in nodes:
                 captures.append((node, kind_tag))
+        return captures
+
+    def _run_symbol_query(self, tree, lang: str, content: bytes) -> list[tuple[Any, str]]:
+        captures = self._run_query("symbols", tree, lang)
+        if not captures and not self.queries.get("symbols", {}).get(lang):
+            raise ValueError(f"No symbol query defined for language: {lang}")
         return captures
 
     def _extract_symbols(self, tree, lang: str, content: bytes) -> list[dict[str, Any]]:
@@ -154,6 +185,44 @@ class SymbolsTool:
             )
 
         return symbols
+
+    def _callee_name(self, function_node, content: bytes) -> str | None:
+        if function_node.type == "identifier":
+            return content[function_node.start_byte : function_node.end_byte].decode("utf-8", errors="replace")
+        name_field = function_node.child_by_field_name("attribute") or function_node.child_by_field_name("property")
+        if name_field:
+            return content[name_field.start_byte : name_field.end_byte].decode("utf-8", errors="replace")
+        return None
+
+    def _extract_calls(self, tree, lang: str, content: bytes, symbols: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Call sites with their enclosing symbol (by local id), keyed by
+        callee name only — no scope/type resolution here. Turning a name
+        into a `resolved`/`heuristic` edge is the resolution ladder's job
+        (core/store.py), not extraction's."""
+        captures = self._run_query("calls", tree, lang)
+
+        calls = []
+        for node, _kind_tag in captures:
+            function_node = node.child_by_field_name("function")
+            if function_node is None:
+                continue
+            name = self._callee_name(function_node, content)
+            if not name:
+                continue
+
+            call_line = node.start_point[0] + 1
+            enclosing_id = None
+            enclosing_span = None
+            for sym in symbols:
+                if sym["line"] <= call_line <= sym["end_line"]:
+                    span = sym["end_line"] - sym["line"]
+                    if enclosing_span is None or span < enclosing_span:
+                        enclosing_id = sym["id"]
+                        enclosing_span = span
+
+            calls.append({"name": name, "line": call_line, "enclosing_symbol_id": enclosing_id})
+
+        return calls
 
     def scan_directory(self, directory: str, recursive: bool = True) -> list[dict[str, Any]]:
         results = []

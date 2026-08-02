@@ -62,6 +62,10 @@ QUERIES = {
             (call_expression function: (identifier)) @call
             (call_expression function: (member_expression property: (property_identifier))) @call
         """,
+        "tsx": """
+            (call_expression function: (identifier)) @call
+            (call_expression function: (member_expression property: (property_identifier))) @call
+        """,
     },
     "complexity": {
         "python": """
