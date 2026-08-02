@@ -66,7 +66,14 @@ src/app.ts (typescript)
 
 ## Project Status
 
-KnowCode is in early development. It currently supports symbol extraction and search. Impact analysis, complexity metrics, control-flow graphs, and data-flow analysis are planned.
+KnowCode is in early development. It currently supports symbol extraction and search. Impact
+analysis, complexity metrics, control-flow graphs, and data-flow analysis are planned.
+
+See [`docs/technical-roadmap.md`](docs/technical-roadmap.md) for the concrete near-term plan
+(persistence + reference graph, scoped first to Python and JS/TS, then an MCP server — see its
+"Execution plan" section) and [`docs/vision-roadmap.md`](docs/vision-roadmap.md) for the longer
+path (feature/quality layers, and a gated SLM track). [`docs/philosophy.md`](docs/philosophy.md)
+maps the product's L1–L5 mental model onto the roadmap's phase numbering.
 
 ## License
 
