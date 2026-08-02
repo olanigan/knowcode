@@ -39,7 +39,8 @@ knowcode symbols /path/to/project --json
 | Command | Description | Status |
 |---------|-------------|--------|
 | `symbols` | Extract all symbol definitions (functions, classes, methods) | Stable |
-| `search` | Fuzzy-find symbols by name across a codebase | Stable |
+| `search` | Fuzzy-find symbols by name across a codebase (`--indexed` to query the persistent index instead of scanning live) | Stable |
+| `index` | Build/refresh the persistent SQLite index for a repo, incrementally | New |
 
 ## Supported Languages
 
