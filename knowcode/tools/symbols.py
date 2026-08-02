@@ -15,6 +15,7 @@ class SymbolsTool:
         self.queries = QUERIES
 
     NAME_NODE_TYPES = frozenset({"identifier", "property_identifier", "type_identifier", "field_identifier"})
+    BODY_NODE_TYPES = frozenset({"field_declaration_list", "enum_variant_list", "declaration_list"})
 
     def _find_name_node(self, node):
         name = node.child_by_field_name("name")
@@ -28,6 +29,20 @@ class SymbolsTool:
                 if result:
                     return result
         return None
+
+    def _find_body_node(self, node):
+        for child in node.children:
+            if not child.is_named:
+                continue
+            if "block" in child.type or "body" in child.type or child.type in self.BODY_NODE_TYPES:
+                return child
+        return None
+
+    def _extract_signature(self, node, content: bytes) -> str:
+        body = self._find_body_node(node)
+        end = body.start_byte if body else node.end_byte
+        raw = content[node.start_byte : end].decode("utf-8", errors="replace")
+        return " ".join(raw.split()).rstrip(":{ ")
 
     def scan_file(self, file_path: str) -> dict[str, Any]:
         result = self.parser.parse_file(file_path)
@@ -50,9 +65,7 @@ class SymbolsTool:
             "symbols": symbols,
         }
 
-    def _extract_symbols(self, tree, lang: str, content: bytes) -> list[dict[str, Any]]:
-        symbols = []
-
+    def _run_symbol_query(self, tree, lang: str, content: bytes) -> list[tuple[Any, str]]:
         query_str = self.queries.get("symbols", {}).get(lang)
         if not query_str:
             raise ValueError(f"No symbol query defined for language: {lang}")
@@ -61,31 +74,84 @@ class SymbolsTool:
         if not parser:
             raise ValueError(f"No parser available for language: {lang}")
 
-        try:
-            from tree_sitter import Query, QueryCursor
-            language = parser.language
-            query = Query(language, query_str)
-            cursor = QueryCursor(query)
-            captures_dict = cursor.captures(tree.root_node)
+        from tree_sitter import Query, QueryCursor
 
-            for capture_name, nodes in captures_dict.items():
-                kind_tag = capture_name.split(".")[0]
+        query = Query(parser.language, query_str)
+        cursor = QueryCursor(query)
+        captures_dict = cursor.captures(tree.root_node)
 
-                for node in nodes:
-                    name_node = self._find_name_node(node)
+        captures = []
+        for capture_name, nodes in captures_dict.items():
+            kind_tag = capture_name.split(".")[0]
+            for node in nodes:
+                captures.append((node, kind_tag))
+        return captures
 
-                    if name_node:
-                        name = content[name_node.start_byte : name_node.end_byte].decode("utf-8")
-                        line = node.start_point[0] + 1
-                        symbols.append(
-                            {
-                                "name": name,
-                                "kind": kind_tag,
-                                "line": line,
-                            }
-                        )
-        except Exception:
-            pass
+    def _extract_symbols(self, tree, lang: str, content: bytes) -> list[dict[str, Any]]:
+        captures = self._run_symbol_query(tree, lang, content)
+
+        records = []
+        for node, kind_tag in captures:
+            name_node = self._find_name_node(node)
+            if not name_node:
+                continue
+            name = content[name_node.start_byte : name_node.end_byte].decode("utf-8", errors="replace")
+            records.append(
+                {
+                    "node": node,
+                    "name": name,
+                    "kind": kind_tag,
+                    "start_byte": node.start_byte,
+                    "end_byte": node.end_byte,
+                    "line": node.start_point[0] + 1,
+                    "end_line": node.end_point[0] + 1,
+                }
+            )
+
+        # Deterministic order: outer definitions before the inner ones they contain.
+        records.sort(key=lambda r: (r["start_byte"], -r["end_byte"]))
+        for i, rec in enumerate(records):
+            rec["id"] = i
+
+        for rec in records:
+            parent = None
+            parent_span = None
+            for other in records:
+                if other["id"] == rec["id"]:
+                    continue
+                encloses = other["start_byte"] <= rec["start_byte"] and other["end_byte"] >= rec["end_byte"]
+                same_span = other["start_byte"] == rec["start_byte"] and other["end_byte"] == rec["end_byte"]
+                if encloses and not same_span:
+                    span = other["end_byte"] - other["start_byte"]
+                    if parent_span is None or span < parent_span:
+                        parent = other
+                        parent_span = span
+            rec["parent_id"] = parent["id"] if parent else None
+
+        def build_fqn(rec: dict[str, Any]) -> str:
+            names = [rec["name"]]
+            cur = rec
+            guard = len(records)
+            while cur["parent_id"] is not None and guard > 0:
+                cur = records[cur["parent_id"]]
+                names.append(cur["name"])
+                guard -= 1
+            return ".".join(reversed(names))
+
+        symbols = []
+        for rec in records:
+            symbols.append(
+                {
+                    "id": rec["id"],
+                    "name": rec["name"],
+                    "kind": rec["kind"],
+                    "line": rec["line"],
+                    "end_line": rec["end_line"],
+                    "fqn": build_fqn(rec),
+                    "parent_symbol_id": rec["parent_id"],
+                    "signature": self._extract_signature(rec["node"], content),
+                }
+            )
 
         return symbols
 
@@ -102,19 +168,14 @@ class SymbolsTool:
         return results
 
     def search(self, directory: str, query: str) -> list[dict[str, Any]]:
+        # `id`/`parent_symbol_id` are only unique within a single file's symbol list;
+        # disambiguate across files using the `file` field alongside them.
         all_symbols = self.scan_directory(directory)
         matches = []
 
         for file_res in all_symbols:
             for symbol in file_res.get("symbols", []):
                 if query.lower() in symbol["name"].lower():
-                    matches.append(
-                        {
-                            "file": file_res["file"],
-                            "line": symbol["line"],
-                            "kind": symbol["kind"],
-                            "name": symbol["name"],
-                        }
-                    )
+                    matches.append({"file": file_res["file"], **symbol})
 
         return matches
