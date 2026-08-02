@@ -41,6 +41,8 @@ knowcode symbols /path/to/project --json
 | `symbols` | Extract all symbol definitions (functions, classes, methods) | Stable |
 | `search` | Fuzzy-find symbols by name across a codebase (`--indexed` to query the persistent index instead of scanning live) | Stable |
 | `index` | Build/refresh the persistent SQLite index for a repo, incrementally | New |
+| `refs` | Inbound references to a symbol (who calls/uses it) | New — same-file resolution only |
+| `calls` | Call graph traversal from (or into) a symbol, `--direction out\|in --depth N` | New — same-file resolution only |
 
 ## Supported Languages
 

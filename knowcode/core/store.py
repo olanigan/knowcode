@@ -189,6 +189,7 @@ class Index:
             "files_errored": 0,
             "files_removed": 0,
             "symbols_indexed": 0,
+            "edges_indexed": 0,
         }
 
         pattern = "**/*" if recursive else "*"
@@ -212,7 +213,7 @@ class Index:
                 stats["files_skipped"] += 1
                 continue
 
-            result = tool.scan_file(str(file_path))
+            result = tool.scan_file_full(str(file_path))
             if "error" in result:
                 stats["files_errored"] += 1
                 continue
@@ -234,6 +235,9 @@ class Index:
 
             id_map = self._insert_symbols(file_id, result["symbols"])
             stats["symbols_indexed"] += len(id_map)
+            stats["edges_indexed"] += self._insert_call_edges(
+                file_id, result["symbols"], result["calls"], id_map
+            )
             stats["files_indexed"] += 1
 
         stats["files_removed"] = self._prune_missing_files(repo_id, seen_paths)
@@ -277,6 +281,45 @@ class Index:
             assert cur.lastrowid is not None
             id_map[sym["id"]] = cur.lastrowid
         return id_map
+
+    def _insert_call_edges(
+        self,
+        file_id: int,
+        symbols: list[dict[str, Any]],
+        calls: list[dict[str, Any]],
+        id_map: dict[int, int],
+    ) -> int:
+        # Resolution ladder rung 1 only (technical-roadmap.md §1.2): same-file
+        # name match. A callee name matching exactly one same-file symbol is
+        # `resolved`; matching more than one (no real scope/type analysis
+        # here, just name uniqueness) is `heuristic` and every candidate gets
+        # an edge — over-approximate, never silently drop. Callee names with
+        # zero same-file candidates (the common case — most calls target an
+        # imported or external symbol) produce no edge yet; that's rung 2/3,
+        # a later PR.
+        name_to_local_ids: dict[str, list[int]] = {}
+        for sym in symbols:
+            name_to_local_ids.setdefault(sym["name"], []).append(sym["id"])
+
+        inserted = 0
+        for call in calls:
+            src_local = call["enclosing_symbol_id"]
+            if src_local is None:
+                continue
+            candidates = name_to_local_ids.get(call["name"], [])
+            if not candidates:
+                continue
+
+            confidence = "resolved" if len(candidates) == 1 else "heuristic"
+            src_id = id_map[src_local]
+            for dst_local in candidates:
+                self.conn.execute(
+                    "INSERT INTO edges (src_symbol_id, dst_symbol_id, kind, file_id, line, confidence) "
+                    "VALUES (?, ?, 'calls', ?, ?, ?)",
+                    (src_id, id_map[dst_local], file_id, call["line"], confidence),
+                )
+                inserted += 1
+        return inserted
 
     def _prune_missing_files(self, repo_id: int, seen_paths: set[str]) -> int:
         rows = self.conn.execute("SELECT id, path FROM files WHERE repo_id = ?", (repo_id,)).fetchall()
@@ -323,3 +366,86 @@ class Index:
         if not cleaned:
             return '""'
         return f'"{cleaned}"*'
+
+    # -- graph (refs / calls / hierarchy) -----------------------------------
+
+    def symbol_by_id(self, symbol_id: int) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            "SELECT s.*, f.path, f.repo_id FROM symbols s JOIN files f ON f.id = s.file_id WHERE s.id = ?",
+            (symbol_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def find_symbols(self, repo_id: int, name_or_fqn: str) -> list[dict[str, Any]]:
+        """Exact fqn match first; falls back to exact name match (which may
+        be ambiguous — callers should surface all matches rather than
+        silently picking one, same over-approximate-don't-drop discipline as
+        edge resolution)."""
+        by_fqn = self.conn.execute(
+            "SELECT s.*, f.path, f.repo_id FROM symbols s JOIN files f ON f.id = s.file_id "
+            "WHERE f.repo_id = ? AND s.fqn = ?",
+            (repo_id, name_or_fqn),
+        ).fetchall()
+        if by_fqn:
+            return [dict(row) for row in by_fqn]
+
+        by_name = self.conn.execute(
+            "SELECT s.*, f.path, f.repo_id FROM symbols s JOIN files f ON f.id = s.file_id "
+            "WHERE f.repo_id = ? AND s.name = ?",
+            (repo_id, name_or_fqn),
+        ).fetchall()
+        return [dict(row) for row in by_name]
+
+    def outbound_edges(self, symbol_id: int, kind: str | None = None) -> list[dict[str, Any]]:
+        sql = (
+            "SELECT e.*, s.fqn AS dst_fqn, s.name AS dst_name, f.path AS dst_path "
+            "FROM edges e JOIN symbols s ON s.id = e.dst_symbol_id JOIN files f ON f.id = s.file_id "
+            "WHERE e.src_symbol_id = ?"
+        )
+        params: list[Any] = [symbol_id]
+        if kind is not None:
+            sql += " AND e.kind = ?"
+            params.append(kind)
+        return [dict(row) for row in self.conn.execute(sql, params).fetchall()]
+
+    def inbound_edges(self, symbol_id: int, kind: str | None = None) -> list[dict[str, Any]]:
+        sql = (
+            "SELECT e.*, s.fqn AS src_fqn, s.name AS src_name, f.path AS src_path "
+            "FROM edges e JOIN symbols s ON s.id = e.src_symbol_id JOIN files f ON f.id = s.file_id "
+            "WHERE e.dst_symbol_id = ?"
+        )
+        params: list[Any] = [symbol_id]
+        if kind is not None:
+            sql += " AND e.kind = ?"
+            params.append(kind)
+        return [dict(row) for row in self.conn.execute(sql, params).fetchall()]
+
+    def traverse_calls(self, symbol_id: int, direction: str = "out", depth: int = 1) -> list[dict[str, Any]]:
+        """Breadth-first traversal of `calls` edges, bounded by depth. Each
+        result is the edge that reached a newly-visited symbol (so callers
+        can report the path's confidence, not just the destination)."""
+        if direction not in ("out", "in"):
+            raise ValueError("direction must be 'out' or 'in'")
+
+        visited = {symbol_id}
+        frontier = [symbol_id]
+        results: list[dict[str, Any]] = []
+
+        for _ in range(max(depth, 0)):
+            next_frontier = []
+            for sid in frontier:
+                edges = self.outbound_edges(sid, kind="calls") if direction == "out" else self.inbound_edges(
+                    sid, kind="calls"
+                )
+                for edge in edges:
+                    other_id = edge["dst_symbol_id"] if direction == "out" else edge["src_symbol_id"]
+                    if other_id is None or other_id in visited:
+                        continue
+                    visited.add(other_id)
+                    results.append(edge)
+                    next_frontier.append(other_id)
+            frontier = next_frontier
+            if not frontier:
+                break
+
+        return results
