@@ -1,5 +1,13 @@
 # L5: Semantic Logic
 
+> **Status: not currently scheduled.** This layer (embeddings/NLP-based intent search) does not
+> appear in `technical-roadmap.md` (Phases 1–5, which end at data-flow analysis) or
+> `vision-roadmap.md` (Phases 6–9 + SLM track). It's recorded here as part of the original 5-layer
+> product vision; if it's revived, the roadmap gap map places it inside Phase 6 (feature layer) as
+> a demand-driven addition rather than a numbered phase of its own. See `docs/philosophy.md` for
+> the full L-level ↔ roadmap-phase mapping — note in particular that this "L5" is unrelated to the
+> technical roadmap's "Phase 5," which is data-flow analysis.
+
 ## The Reasoning Layer
 
 L5 moves from the "How" (Flow and Logic) to the "Why". It bridges the gap between raw code and human intent.

@@ -29,6 +29,26 @@ Tracking a variable's lifecycle across the flow. "Show me only the lines that af
 ### Layer 5: Intent Analysis (Semantics)
 Behavioral pattern matching and intent discovery. Search for *behavior* (e.g., "authentication logic") rather than just strings.
 
+## L1–L5 vs. the roadmap's Phase 1–9
+
+The L1–L5 layers above are the product's *user-facing mental model* — they are not the same
+numbering as `technical-roadmap.md`'s Phase 1–5 or `vision-roadmap.md`'s Phase 6–9, which are a
+*build-order taxonomy*. They overlap but don't map 1:1, and "Phase 5" and "Layer 5 (L5)" mean
+different things — worth spelling out once here so the two numbering schemes don't get conflated
+in docs or marketing copy:
+
+| Layer | What it is | Roadmap phase(s) |
+|---|---|---|
+| L1 — Atomic Symbols | `symbols` extraction | Shipped (Phase 0) |
+| L2 — Social Topography | call graphs, "who calls this" | Phase 1 (reference graph) + Phase 2 (MCP surface) |
+| L3 — Logical Health | CFG, cyclomatic complexity | Phase 3 |
+| L4 — Data Provenance | def-use chains, slicing | Phase 5 (data-flow analysis) |
+| L5 — Intent Analysis | embeddings/NLP semantic search | **Not currently scheduled** — see `docs/l5-semantic-logic.md` and `vision-roadmap.md`'s gap map. If revived, it belongs inside Phase 6 (feature layer) as a demand-driven addition, not a standalone phase. |
+
+Dynamic dispatch (Phase 4) and the vision-track additions (Phase 6 feature/temporal layer, Phase 7
+quality/rubric engine, Phase 8 runtime/cross-boundary, the SLM track) don't have L-layer
+counterparts — they're new capability, not a re-labeling of the original 5-layer stack.
+
 ## The Context Funnel
 
 When using KnowCode, follow the **Surgical Discovery** pattern:
